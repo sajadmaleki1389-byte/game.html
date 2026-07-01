@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>بازی اکشن سایبرپانک - کاری از سجاد ملکی</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: #050508;
+            color: #fff;
+            font-family: system-ui, -apple-system, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+        .ui-container {
+            text-align: center;
+            margin-bottom: 10px;
+            position: relative;
+            z-index: 10;
+        }
+        h1 {
+            margin: 0;
+            font-size: 28px;
+            color: #ff0055;
+            text-shadow: 0 0 15px #ff0055, 0 0 30px #ff0055;
+            letter-spacing: 1px;
+        }
+        .creator-badge {
+            background: linear-gradient(45deg, #ff0055, #00ffcc);
+            color: #000;
+            padding: 4px 15px;
+            font-weight: bold;
+            border-radius: 20px;
+            font-size: 14px;
+            margin-top: 5px;
+            display: inline-block;
+            box-shadow: 0 0 15px rgba(0, 255, 204, 0.6);
+        }
+        .info {
+            color: #00ffcc;
+            font-size: 13px;
+            margin-top: 8px;
+            text-shadow: 0 0 5px #00ffcc;
+        }
+        canvas {
+            border: 4px solid #ff0055;
+            border-radius: 12px;
+            background: #0a0a12;
+            box-shadow: 0 0 35px rgba(255, 0, 85, 0.3);
+            cursor: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="ui-container">
+        <h1>شلیک نئونی: ارتش تاریکی</h1>
+        <div class="creator-badge">سازنده: سجاد ملکی</div>
+        <div class="info">حرکت ماوس: جابجایی سریع | کلیک چپ: شلیک بمب موجی (محدود)</div>
+    </div>
+
+    <canvas id="cyberCanvas" width="500" height="650"></canvas>
+
+    <script>
+        const canvas = document.getElementById('cyberCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // سیستم امتیازدهی و ذخیره‌سازی در مرورگر (LocalStorage)
+        let score = 0;
+        let highScore = localStorage.getItem('sajad_game_highscore') || 0;
+
+        let gameOver = false;
+        let gameTime = 0;
+        let screenShake = 0;
+
+        // مشخصات بازیکن
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height - 60,
+            w: 36,
+            h: 36,
+            color: '#00ffcc',
+            bombs: 3,
+            weaponLevel: 1 // ۱ یعنی تک تیر، ۲ یعنی تیر سه‌تایی
+        };
+
+        // آرایه‌های بازی
+        let bullets = [];
+        let enemies = [];
+        let particles = [];
+        let powerups = [];
+
+        // کنترل ماوس
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            player.x = e.clientX - rect.left - player.w / 2;
+            if (player.x < 0) player.x = 0;
+            if (player.x > canvas.width - player.w) player.x = canvas.width - player.w;
+        });
+
+        // کلیک برای شلیک بمب ویژه یا شروع مجدد
+        canvas.addEventListener('mousedown', () => {
+            if (gameOver) {
+                resetGame();
+            } else if (player.bombs > 0) {
+                player.bombs--;
+                screenShake = 20;
+                // نابود کردن همه دشمنان موجود در صفحه
+                for (let i = 0; i < enemies.length; i++) {
+                    createExplosion(enemies[i].x + enemies[i].w/2, enemies[i].y + enemies[i].h/2, '#ff0055');
+                    score += 10;
+                }
+                enemies = [];
+            }
+        });
+
+        // ایجاد سیستم انفجار ذره‌ای افکت بسیار باحال
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: (Math.random() - 0.5) * 6,
+                    radius: Math.random() * 3 + 1,
+                    alpha: 1,
+                    decay: Math.random() * 0.03 + 0.01,
+                    color: color
+                });
+            }
+        }
+
+        function resetGame() {
+            score = 0;
+            gameOver = false;
+            bullets = [];
+            enemies = [];
+            particles = [];
+            powerups = [];
+            player.bombs = 3;
+            player.weaponLevel = 1;
+            gameTime = 0;
+            animate();
+        }
+
+        function update() {
+            if (gameOver) return;
+            gameTime++;
+
+            // ۱. شلیک خودکار رگباری و سریع (جذاب‌تر شدن بازی)
+            if (gameTime % 6 === 0) {
+                if (player.weaponLevel === 1) {
+                    bullets.push({ x: player.x + player.w / 2 - 3, y: player.y, vx: 0, vy: -10 });
+                } else {
+                    // تیر سه‌تایی همزمان
+                    bullets.push({ x: player.x + player.w / 2 - 3, y: player.y, vx: 0, vy: -10 });
+                    bullets.push({ x: player.x, y: player.y, vx: -2, vy: -9 });
+                    bullets.push({ x: player.x + player.w, y: player.y, vx: 2, vy: -9 });
+                }
+            }
+
+            // ۲. حرکت تیرها
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                bullets[i].x += bullets[i].vx;
+                bullets[i].y += bullets[i].vy;
+                if (bullets[i].y < 0 || bullets[i].x < 0 || bullets[i].x > canvas.width) {
+                    bullets.splice(i, 1);
+                }
+            }
+
+            // ۳. تولید دشمنان با سرعت و چالش فزاینده
+            let spawnInterval = Math.max(15, 35 - Math.floor(score / 150));
+            if (gameTime % spawnInterval === 0) {
+                enemies.push({
+                    x: Math.random() * (canvas.width - 30),
+                    y: -30,
+                    w: 30,
+                    h: 30,
+                    speed: Math.random() * 3 + 3 + (score / 200),
+                    color: '#ff0055'
+                });
+            }
+
+            // ۴. حرکت دشمنان و برخوردها
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                enemies[i].y += enemies[i].speed;
+
+                // برخورد دشمن با بازیکن
+                if (enemies[i].x < player.x + player.w &&
+                    enemies[i].x + enemies[i].w > player.x &&
+                    enemies[i].y < player.y + player.h &&
+                    enemies[i].y + enemies[i].h > player.y) {
+                    
+                    screenShake = 30;
+                    createExplosion(player.x + player.w/2, player.y + player.h/2, '#00ffcc');
+                    gameOver = true;
+
+                    // ذخیره در LocalStorage در صورت شکستن رکورد
+                    if (score > highScore) {
+                        highScore = score;
+                        localStorage.setItem('sajad_game_highscore', highScore);
+                    }
+                }
+
+                if (enemies[i].y > canvas.height) {
+                    enemies.splice(i, 1);
+                    continue;
+                }
+
+                // برخورد تیر با دشمن
+                for (let j = bullets.length - 1; j >= 0; j--) {
+                    if (bullets[j].x < enemies[i].x + enemies[i].w &&
+                        bullets[j].x + 6 > enemies[i].x &&
+                        bullets[j].y < enemies[i].y + enemies[i].h &&
+                        bullets[j].y + 15 > enemies[i].y) {
+                        
+                        createExplosion(enemies[i].x + enemies[i].w/2, enemies[i].y + enemies[i].h/2, '#ff0055');
+                        screenShake = 5;
+                        
+                        // شانس سقوط آیتم ارتقای سلاح
+                        if (Math.random() < 0.08) {
+                            powerups.push({ x: enemies[i].x, y: enemies[i].y, w: 20, h: 20, speed: 3 });
+                        }
+
+                        enemies.splice(i, 1);
+                        bullets.splice(j, 1);
+                        score += 10;
+                        break;
+                    }
+                }
+            }
+
+            // ۵. مدیریت آیتم‌های ارتقای سلاح
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                powerups[i].y += powerups[i].speed;
+                if (powerups[i].x < player.x + player.w &&
+                    powerups[i].x + powerups[i].w > player.x &&
+                    powerups[i].y < player.y + player.h &&
+                    powerups[i].y + powerups[i].h > player.y) {
+                    
+                    player.weaponLevel = 2; // فعال شدن تیر سه تایی
+                    player.bombs = Math.min(5, player.bombs + 1); // افزایش بمب
+                    score += 50;
+                    powerups.splice(i, 1);
+                    continue;
+                }
+                if (powerups[i].y > canvas.height) powerups.splice(i, 1);
+            }
+
+            // ۶. مدیریت ذرات انفجار
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].x += particles[i].vx;
+                particles[i].y += particles[i].vy;
+                particles[i].alpha -= particles[i].decay;
+                if (particles[i].alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            // کاهش لرزش صفحه به مرور زمان
+            if (screenShake > 0) screenShake *= 0.9;
+            if (screenShake < 0.5) screenShake = 0;
+        }
+
+        function draw() {
+            ctx.save();
+            // ایجاد افکت لرزش مهیج صفحه در هنگام انفجارها
+            if (screenShake > 0) {
+                let dx = (Math.random() - 0.5) * screenShake;
+                let dy = (Math.random() - 0.5) * screenShake;
+                ctx.translate(dx, dy);
+            }
+
+            // پس‌زمینه سایبرپانک
+            ctx.fillStyle = '#0a0a12';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // نئون استایل اصلی
+            ctx.shadowBlur = 10;
+
+            // ۱. رسم بازیکن
+            ctx.fillStyle = player.color;
+            ctx.shadowColor = player.color;
+            ctx.beginPath();
+            ctx.moveTo(player.x + player.w / 2, player.y);
+            ctx.lineTo(player.x, player.y + player.h);
+            ctx.lineTo(player.x + player.w, player.y + player.h);
+            ctx.closePath();
+            ctx.fill();
+
+            // ۲. رسم تیرها (لیزرهای کشیده نئونی)
+            ctx.fillStyle = '#00ffff';
+            ctx.shadowColor = '#00ffff';
+            for (let b of bullets) {
+                ctx.fillRect(b.x, b.y, 6, 16);
+            }
+
+            // ۳. رسم دشمنان (مکعب‌های خشن سایبری)
+            ctx.fillStyle = '#ff0055';
+            ctx.shadowColor = '#ff0055';
+            for (let e of enemies) {
+                ctx.fillRect(e.x, e.y, e.w, e.h);
+                // هسته داخلی تیره‌تر برای زیباتر شدن گرافیک
+                ctx.fillStyle = '#20000a';
+                ctx.fillRect(e.x + 5, e.y + 5, e.w - 10, e.h - 10);
+                ctx.fillStyle = '#ff0055';
+            }
+
+            // ۴. رسم آیتم‌های ارتقای سلاح (ستاره‌های طلایی متحرک)
+            ctx.fillStyle = '#ffff00';
+            ctx.shadowColor = '#ffff00';
+            for (let p of powerups) {
+                ctx.fillRect(p.x, p.y, p.w, p.h);
+            }
+
+            // ۵. رسم ذرات افکت انفجار
+            for (let p of particles) {
+                ctx.fillStyle = p.color;
+                ctx.shadowColor = p.color;
+                ctx.globalAlpha = p.alpha;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1.0; // ریست کردن ترنسپرنسی
+            ctx.shadowBlur = 0; // ریست کردن افکت نئون برای متن‌ها
+
+            // ۶. نمایش رابط کاربری داخل بازی (امتیاز و بمب‌ها)
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 16px sans-serif';
+            ctx.textAlign = 'right';
+            ctx.fillText('امتیاز شما: ' + score, canvas.width - 20, 35);
+            
+            ctx.fillStyle = '#00ffcc';
+            ctx.textAlign = 'left';
+            ctx.fillText('رکورد کل: ' + highScore, 20, 35);
+
+            ctx.fillStyle = '#ffff00';
+            ctx.fillText('بمب غول‌پیکر (کلیک): ' + player.bombs, 20, 65);
+
+            // صفحه گیم اور (پایان بازی)
+            if (gameOver) {
+                ctx.fillStyle = 'rgba(5, 5, 8, 0.9)';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                ctx.fillStyle = '#ff0055';
+                ctx.font = 'bold 36px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('بازی تمام شد!', canvas.width / 2, canvas.height / 2 - 50);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '20px sans-serif';
+                ctx.fillText('امتیاز نهایی: ' + score, canvas.width / 2, canvas.height / 2);
+                
+                ctx.fillStyle = '#00ffcc';
+                ctx.fillText('بالاترین رکورد ذخیره شده: ' + highScore, canvas.width / 2, canvas.height / 2 + 40);
+
+                ctx.fillStyle = '#ffff00';
+                ctx.font = 'bold 16px sans-serif';
+                ctx.fillText('طراح و سازنده: سجاد ملکی', canvas.width / 2, canvas.height / 2 + 100);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.font = '14px sans-serif';
+                ctx.fillText('برای بازی مجدد روی صفحه کلیک کنید', canvas.width / 2, canvas.height / 2 + 150);
+            }
+
+            ctx.restore();
+        }
+
+        // لوپ اصلی
+        function animate() {
+            update();
+            draw();
+            if (!gameOver) {
+                requestAnimationFrame(animate);
+            }
+        }
+
+        animate();
+    </script>
+</body>
+</html>
